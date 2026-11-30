@@ -1,83 +1,496 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Print Sheet</title>
-    <style>
-      @import url("https://use.typekit.net/ndz3dvu.css");
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dots Motion Minimal</title>
 
-      @page {
-        size: 11.5in 17in;
-        margin: 0;
+<link rel="stylesheet" href="https://use.typekit.net/ndz3dvu.css">
+
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background: #F1EFDF;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-family: "gunter", sans-serif;
+  font-weight: 400;
+  font-style: normal;
+}
+
+canvas {
+  width: 100vw;
+  height: 100vh;
+  display: block;
+}
+
+.sound-toggle {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 10;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 9px 14px;
+  background: #171515;
+  color: #F1EFDF;
+  font-family: "gunter", sans-serif;
+  cursor: pointer;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="canvas"></canvas>
+<button class="sound-toggle" id="soundToggle" type="button">Sound off</button>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let W = 0;
+let H = 0;
+
+function resizeCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  W = rect.width;
+  H = rect.height;
+}
+
+resizeCanvas();
+window.addEventListener("resize", resizeCanvas);
+
+// COLORS
+const cream = "#F1EFDF";
+const black = "#171515";
+
+// Animation timing
+let startTime = performance.now();
+
+// Smooth interpolation
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function clamp(v) {
+  return Math.max(0, Math.min(1, v));
+}
+
+function ease(t) {
+  t = clamp(t);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+function smoothPulse(start, peak, end, t) {
+  const enter = ease((t - start) / (peak - start));
+  const exit = 1 - ease((t - peak) / (end - peak));
+  return clamp(Math.min(enter, exit));
+}
+
+// Distance between points
+function distance(x1, y1, x2, y2) {
+  return Math.sqrt(
+    (x1 - x2) ** 2 +
+    (y1 - y2) ** 2
+  );
+}
+
+// Moving circular distortion
+function circularWave(x, y, cx, cy, radius, strength) {
+  const d = distance(x, y, cx, cy);
+  const influence = Math.exp(-(d * d) / (2 * radius * radius));
+  return influence * strength;
+}
+
+// Four-point star drawing function
+function drawFourPointStar(x, y, radius) {
+  ctx.beginPath();
+  const points = 4;
+  const steps = 80;
+
+  for (let i = 0; i <= steps; i++) {
+    const angle = (i / steps) * Math.PI * 2;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const curve = 1 / Math.pow(
+      Math.pow(Math.abs(cosA), 2 / 3) + Math.pow(Math.abs(sinA), 2 / 3),
+      3 / 2
+    );
+
+    const px = x + cosA * radius * curve;
+    const py = y + sinA * radius * curve;
+
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Main animation
+function draw(time) {
+  const t = time / 1000;
+  const sequenceTime = t % 60;
+  const cycleTime = sequenceTime % 30;
+  const inverted = sequenceTime >= 30;
+  const responsiveScale = Math.min(W / 1200, H / 675);
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Off-white full-canvas background
+  ctx.fillStyle = inverted ? black : cream;
+  ctx.fillRect(0, 0, W, H);
+
+  const panelWidth = W;
+  const panelX = 0;
+
+  // DOT GRID
+  const cols = 19;
+  const rows = 11;
+  const horizontalPadding = panelWidth * 0.035;
+  const verticalPadding = H * 0.08;
+  const spacingX = (panelWidth - horizontalPadding * 2) / (cols - 1);
+  const spacingY = (H - verticalPadding * 2) / (rows - 1);
+  const baseRadius = 3.2 * responsiveScale;
+
+  // Sparse grid: 8–17 seconds
+  const sparseIn = ease((cycleTime - 7) / 2);
+  const sparseOut = 1 - ease((cycleTime - 16) / 2);
+  const sparse = Math.min(sparseIn, sparseOut);
+
+  // Smooth moving wave envelopes
+  const waveOne = smoothPulse(2, 5, 11, cycleTime);
+  const waveTwo = smoothPulse(17, 20, 24, cycleTime);
+
+  // Grid patterns inspired by the reference recording
+  const gapPhase = smoothPulse(8, 11, 18, cycleTime);
+  const mergePhase = smoothPulse(3, 8, 16, cycleTime);
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      let x = panelX + horizontalPadding + col * spacingX;
+      let y = verticalPadding + row * spacingY;
+
+      let radius = baseRadius;
+
+      // One broad circular field moves across the grid
+      const waveProgress = ease((cycleTime - 2) / 7);
+      const movingX = panelX + panelWidth * lerp(0.12, 0.88, waveProgress);
+      const movingY = H * (0.5 + Math.sin(cycleTime * 0.35) * 0.08);
+
+      radius += circularWave(
+        x, y,
+        movingX,
+        movingY,
+        175 * responsiveScale,
+        64 * responsiveScale * ease((cycleTime - 2) / 2) *
+          (1 - ease((cycleTime - 10) / 3))
+      );
+
+      // Multiple overlapping circular zones create the moving shapes seen in the reference
+      const interactionA = smoothPulse(6, 10, 16, cycleTime);
+      const interactionB = smoothPulse(8, 13, 18, cycleTime);
+      const interactionC = smoothPulse(10, 15, 20, cycleTime);
+
+      const centerA = panelX + panelWidth * (0.32 + 0.08 * Math.sin(cycleTime * 0.38));
+      const centerB = panelX + panelWidth * (0.68 + 0.08 * Math.sin(cycleTime * 0.31 + 1.4));
+      const centerC = panelX + panelWidth * (0.50 + 0.12 * Math.sin(cycleTime * 0.26 + 2.1));
+
+      radius += circularWave(x, y, centerA, H * 0.44, 150 * responsiveScale, 38 * responsiveScale * interactionA);
+      radius += circularWave(x, y, centerB, H * 0.56, 150 * responsiveScale, 38 * responsiveScale * interactionB);
+      radius += circularWave(x, y, centerC, H * 0.50, 210 * responsiveScale, 44 * responsiveScale * interactionC);
+
+      // Opening pattern: a regular grid grows into one moving circular shape
+      const opening = clamp(cycleTime / 8);
+      const openingEase = ease(opening);
+
+      const openingCenterX = panelX + panelWidth * lerp(0.18, 0.82, openingEase);
+      const openingCenterY = H * (0.50 + Math.sin(openingEase * Math.PI * 1.6) * 0.07);
+      const openingRadius = lerp(35, 190, openingEase) * responsiveScale;
+
+      radius += circularWave(
+        x,
+        y,
+        openingCenterX,
+        openingCenterY,
+        openingRadius,
+        lerp(0, 38, openingEase) * responsiveScale
+      );
+
+      // Concentric spacing creates the organic ring pattern from the reference
+      const ringDistance = distance(x, y, openingCenterX, openingCenterY);
+      const ring = Math.max(0, 1 - Math.abs(ringDistance - openingRadius * 0.75) / (38 * responsiveScale));
+      radius += ring * 10 * responsiveScale * openingEase;
+
+      // Structured negative gaps, rather than random sparse dots
+      const rowGap = ((row + col) % 7 === 0) && row > 2 && row < 8;
+      const centerGap = Math.abs(col - 9) < 2 && row > 6 && row < 10;
+      if (gapPhase > 0 && (rowGap || centerGap)) {
+        radius *= 1 - gapPhase * 0.92;
       }
 
-      html, body {
-        margin: 0;
-        width: 100%;
-        min-height: 100%;
-        background: #ffffff;
-        font-family: "gunter", serif;
+      radius = Math.max(baseRadius * 0.55, radius);
+
+      // The circle sizes settle into stars instead of shrinking back
+      // if (cycleTime >= 20 && cycleTime < 24) {
+      //   const returnProgress = ease((cycleTime - 20) / 4);
+      //   radius = lerp(radius, baseRadius, returnProgress);
+      // }
+
+      // Clean star transformation begins after the circular interaction settles
+      // Vertical-column stagger: complete columns transform left to right
+      const columnProgress = col / (cols - 1);
+      const columnStart = 7 + columnProgress * 7;
+      const starGridPhase = smoothPulse(columnStart, columnStart + 3.5, 28, cycleTime);
+
+      if (starGridPhase > 0.15 && !twinkleTimes.has(`${Math.floor(sequenceTime / 30)}-${col}`)) {
+        twinkleTimes.add(`${Math.floor(sequenceTime / 30)}-${col}`);
+        playTwinkle(col);
       }
 
-      body {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 100vh;
-        padding: 12px;
-        box-sizing: border-box;
+      // Stars continue interacting before the two large circles begin
+      const interactionPulse =
+        cycleTime >= 14
+          ? Math.pow(Math.max(0, Math.sin((cycleTime - 14) * 0.9)), 2)
+          : 0;
+
+      let starX = x;
+      let starY = y;
+
+      if (cycleTime >= 14 && cycleTime < 23) {
+        const interaction = ease((cycleTime - 14) / 9);
+        const centerX = panelX + panelWidth * 0.5;
+        const centerY = H * 0.5;
+        starX = lerp(x, centerX + (x - centerX) * 0.82, interaction * 0.35);
+        starY = lerp(y, centerY + (y - centerY) * 0.82, interaction * 0.35);
       }
 
-      .sheet {
-        width: min(11.5in, calc(100vw - 24px));
-        height: auto;
-        aspect-ratio: 11.5 / 17;
-        background: #ffffff;
-        position: relative;
-        overflow: hidden;
-      }
+      ctx.fillStyle = inverted ? cream : black;
 
-      .spec-label {
-        position: absolute;
-        inset: 0;
-        display: grid;
-        place-items: center;
-        font-family: "gunter", serif;
-        font-size: clamp(72px, 12vw, 260px);
-        line-height: 1;
-        letter-spacing: 0.08em;
-        color: #000000;
-        z-index: 2;
-        pointer-events: none;
-        transition: transform 0.5s ease, opacity 0.45s ease, letter-spacing 0.45s ease;
-        transform: scale(1);
-        opacity: 1;
+      if (starGridPhase > 0) {
+        const gradualRadius = lerp(
+          radius,
+          radius * 1.15,
+          ease(starGridPhase)
+        ) * (1 + interactionPulse * 0.12);
+        drawFourPointStar(starX, starY, gradualRadius);
+      } else {
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
       }
+    }
+  }
 
-      .spec-label.animating {
-        transform: scale(1.08);
-        opacity: 0.7;
-        letter-spacing: 0.14em;
+  // Exactly two circles grow from the top and bottom of the grid
+  const closing = ease((cycleTime - 20) / 8);
+  if (closing > 0) {
+    const topY = verticalPadding;
+    const bottomY = H - verticalPadding;
+    const centerX = panelX + panelWidth / 2;
+    const circleSize = closing * Math.max(W, H) * 0.78;
+
+    ctx.fillStyle = inverted ? cream : black;
+
+    ctx.beginPath();
+    ctx.arc(centerX, topY, circleSize, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(centerX, bottomY, circleSize, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 28–30 seconds: inverted dot pattern completes the same way
+  if (cycleTime >= 28) {
+    ctx.fillStyle = inverted ? cream : black;
+    ctx.fillRect(0, 0, W, H);
+
+    const reveal = ease((cycleTime - 28) / 1.4);
+
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const x = panelX + horizontalPadding + col * spacingX;
+        const y = verticalPadding + row * spacingY;
+
+        const movingX = panelX + panelWidth * lerp(0.12, 0.88, reveal);
+        const movingY = H * (0.50 + Math.sin(reveal * Math.PI) * 0.08);
+
+        let dotRadius = baseRadius * 0.7;
+
+        dotRadius += circularWave(
+          x, y,
+          movingX,
+          movingY,
+          175 * responsiveScale,
+          64 * responsiveScale * reveal
+        );
+
+        const mergeX = panelX + panelWidth *
+          (0.50 + 0.14 * Math.sin(reveal * Math.PI));
+        const mergeY = H *
+          (0.50 + 0.10 * Math.cos(reveal * Math.PI));
+
+        dotRadius += circularWave(
+          x, y,
+          mergeX,
+          mergeY,
+          230 * responsiveScale,
+          48 * responsiveScale * reveal
+        );
+
+        const rowGap = ((row + col) % 7 === 0) && row > 2 && row < 8;
+        const centerGap = Math.abs(col - 9) < 2 && row > 6 && row < 10;
+        if (rowGap || centerGap) {
+          dotRadius *= 1 - reveal * 0.92;
+        }
+
+        dotRadius = Math.max(baseRadius * 0.35, dotRadius);
+
+        ctx.beginPath();
+        ctx.arc(x, y, dotRadius, 0, Math.PI * 2);
+        ctx.fillStyle = inverted ? black : cream;
+        ctx.fill();
       }
+    }
+  }
 
-      canvas {
-        display: block;
-        width: 100%;
-        height: 100%;
-        background: #ffffff;
-        position: absolute;
-        inset: 0;
-        z-index: 1;
+  // SPEC types out character by character, with a star between P and E
+  if (cycleTime >= 23.5 && cycleTime < 28.5) {
+    const typingProgress = ease((cycleTime - 23.5) / 1.8);
+    const visibleCharacters = Math.floor(typingProgress * 4);
+    const wordExit = 1 - ease((cycleTime - 27.7) / 0.8);
+
+    ctx.save();
+    ctx.globalAlpha = clamp(wordExit);
+    ctx.fillStyle = inverted ? black : cream;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = `400 ${Math.round(Math.min(W * 0.16, H * 0.42))}px "gunter", sans-serif`;
+
+    const text = "SPEC";
+    const typedText = text.slice(0, visibleCharacters);
+    const fullWidth = ctx.measureText(text).width;
+    let cursorX = W / 2 - fullWidth / 2;
+    const separatorStarX = cursorX + ctx.measureText("SP").width;
+
+    const fontSize = Math.round(Math.min(W * 0.16, H * 0.42));
+    const metrics = ctx.measureText(text);
+    const fontAscent = metrics.actualBoundingBoxAscent || fontSize * 0.75;
+    const fontDescent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
+    const wordCenterY = H / 2 + (fontDescent - fontAscent) * 0.5;
+
+    for (let i = 0; i < typedText.length; i++) {
+      ctx.fillText(typedText[i], cursorX, wordCenterY);
+      cursorX += ctx.measureText(typedText[i]).width;
+
+      // Keep a clear gap: star after P, separated from E
+      if (i === 1 && visibleCharacters >= 3) {
+        const starReveal = ease((typingProgress - 0.5) / 0.15);
+        const starSize = fontSize * 0.11 * clamp(starReveal);
+        const starGap = ctx.measureText("I").width * 0.12;
+
+        ctx.save();
+        ctx.globalAlpha = clamp(wordExit * starReveal);
+        drawFourPointStar(separatorStarX + starGap, wordCenterY, starSize);
+        ctx.restore();
+
+        cursorX += starGap;
       }
-    </style>
-  </head>
-  <body>
-    <div class="sheet" aria-label="11.5 by 17 inch print sheet">
-      <canvas id="posterCanvas"></canvas>
-      <div class="spec-label">SPEC</div>
-    </div>
+    }
 
-    <script src="sketch.js"></script>
-  </body>
+    if (visibleCharacters >= 4 && cycleTime >= 25.5) {
+      const starX = separatorStarX + ctx.measureText("I").width * 0.12;
+      const expansion = ease((cycleTime - 25.5) / 2);
+      const starSize = W * 0.012 + expansion * Math.max(W, H) * 0.9;
+
+      ctx.save();
+      ctx.globalAlpha = clamp(wordExit);
+      ctx.fillStyle = inverted ? black : cream;
+      drawFourPointStar(starX, wordCenterY, starSize);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  if (twinkleTimes.size > 60) {
+    twinkleTimes.clear();
+  }
+}
+
+// Animation loop
+function animate(now) {
+
+  const elapsed = now - startTime;
+
+  draw(elapsed);
+
+  requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+
+let audioContext = null;
+let twinkleTimes = new Set();
+
+function initAudio() {
+  if (!audioContext) {
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioContext.state === "suspended") {
+    audioContext.resume();
+  }
+}
+
+function playTwinkle(column) {
+  if (!audioContext) return;
+
+  const now = audioContext.currentTime;
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(880 + column * 35, now);
+  oscillator.frequency.exponentialRampToValueAtTime(1320 + column * 25, now + 0.12);
+
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.06, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+  oscillator.start(now);
+  oscillator.stop(now + 0.44);
+}
+
+window.addEventListener("pointerdown", initAudio, { once: true });
+window.addEventListener("keydown", initAudio, { once: true });
+
+const soundToggle = document.getElementById("soundToggle");
+
+soundToggle.addEventListener("click", () => {
+  initAudio();
+  soundToggle.textContent = audioContext?.state === "running" ? "Sound on" : "Sound off";
+  playTwinkle(9);
+});
+</script>
+</body>
 </html>
+
